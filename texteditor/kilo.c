@@ -2,30 +2,44 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
-struct termios orig_termios;
+#define CTRL_KEY(k) ((k) & 0x1f)
+
+// terminal
+struct editorConfig {
+
+  struct termios orig_termios;
+};
+
+struct editorConfig E;
+
 void die(char *s) {
+  // clear screen when exiting on error
+  write(STDOUT_FILENO, "\x1b[2j", 4);
+  write(STDOUT_FILENO, "\x1b[H]", 3);
+
   perror(s);
   exit(1);
 }
 // for user- disable raw mode once we are done
 void disableRawMode() {
 
-  if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &orig_termios) == -1)
+  if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &E.orig_termios) == -1)
     die("tcsetattr");
 }
 
 // start raw mode at program start
 void enableRawMode() {
 
-  if (tcgetattr(STDIN_FILENO, &orig_termios) == -1)
+  if (tcgetattr(STDIN_FILENO, &E.orig_termios) == -1)
     die("tcgetattr");
 
   atexit(disableRawMode);
 
-  struct termios raw = orig_termios;
+  struct termios raw = E.orig_termios;
 
   // set several  flags  to "off" with the bitwise negation operator ->
   // this disables echoing and canonical mode
@@ -40,19 +54,64 @@ void enableRawMode() {
     die("tcsetattr");
 }
 
-// main
+char editorReadKey() {
+  int nread;
+  char c;
+  // read in one byte at a time, if error then kill read process until next
+  // keypress
+  while ((nread = read(STDIN_FILENO, &c, 1) != 1)) {
+    // error check
+    if (nread == -1 && errno == EAGAIN)
+      die("read");
+  }
+  return (c);
+}
+
+// output//
+void editorDrawRows() {
+  int y;
+  for (y = 0; y < 24; y++) {
+    write(STDOUT_FILENO, "~\r\n", 3);
+  }
+}
+
+void editorRefreshScreen() {
+  // write to terminal: escape character (\x1b)
+  //  escape is followed by a [
+  //  2j is the clear full screen command (j is erase in display, 2 is whole
+  //  screen)
+  write(STDOUT_FILENO, "\x1b[2j", 4);
+  // move cursor to top of screen
+  write(STDOUT_FILENO, "\x1b[H]", 3);
+
+  editorDrawRows();
+
+  write(STDOUT_FILENO, "\x1b[H]", 3);
+}
+
+// input //
+void editorProcessKeypress() {
+  char c = editorReadKey();
+
+  switch (c) {
+    // handle exit function
+  case CTRL_KEY('q'):
+    // clearn screen on exit
+    write(STDOUT_FILENO, "\x1b[2j", 4);
+    write(STDOUT_FILENO, "\x1b[H]", 3);
+    exit(0);
+    break;
+  }
+}
+
+// init //
 int main() {
   enableRawMode();
 
-  char c = '\0';
-  if (read(STDIN_FILENO, &c, 1) == -1 && errno != EAGAIN)
-    die("read");
-  while (read(STDIN_FILENO, &c, 1) == 1 && c != 'q') {
-    if (iscntrl(c)) {
-      printf("%d\n", c);
-    } else {
-      printf("%d ('%c')\n", c, c);
-    }
-  };
+  while (1) {
+    // read is open perpetually here, waiting for keypress.
+    editorRefreshScreen();
+    editorProcessKeypress();
+  }
   return 0;
-}
+};
