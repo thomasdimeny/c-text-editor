@@ -17,8 +17,7 @@ struct editorConfig {
 
 struct editorConfig E;
 
-void die(char *s) {
-  // clear screen when exiting on error
+void die(char *s) {  // clear screen when exiting on error
   write(STDOUT_FILENO, "\x1b[2j", 4);
   write(STDOUT_FILENO, "\x1b[H]", 3);
 
@@ -68,13 +67,33 @@ char editorReadKey() {
   return (c);
 }
 
+int getCursorPosition(int *rows, int *cols){
+  char buf[32]; 
+  unsigned int i = 0; 
+
+  if(write(STDOUT_FILENO), "\x1b[6n", 4) != 4) return -1; 
+  printf("\r\n"); 
+  char c; 
+  while (i < sizeof(buf) -1) {
+    if (read(STDIN_FILENO, &buf[i], 1) != 1) break; 
+    if (buf[i] == 'R') break; 
+    i++; 
+  }
+  buf[i] = '\0'; 
+  printf("\r\n&buf[1]: '%s'\r\n", &buf[1])
+  editorReadKey(); 
+  return -1; 
+
+}
+
+
 int getWindowSize(int *rows, int *cols) {
 
   struct winsize ws;
 
   if (1 || ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == -1 || ws.ws_col == 0) {
     if (write(STDOUT_FILENO, "\x1b[999C\x1b[999B", 12) != 12)
-      return -1;
+      return getCursorPosition(rows,cols); 
     editorReadKey();
     return -1
   } else {
